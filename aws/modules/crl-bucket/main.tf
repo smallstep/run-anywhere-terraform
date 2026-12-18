@@ -29,10 +29,10 @@
 # distribution with Origin Access Control is the only reader. The costs are
 # real and worth stating: a distribution + a us-east-1 ACM certificate + a
 # second CMK, and — the operational one — edge caching means a freshly
-# published CRL can take up to the cache TTL to appear at every edge, where
-# public-bucket mode serves it immediately. Within CRL semantics that is
-# tolerable (validators trust a CRL until its nextUpdate anyway); when it
-# isn't, the manual fix is `aws cloudfront create-invalidation --paths '/*'`.
+# published CRL can take up to the cache TTL (five minutes, set below) to
+# appear at every edge, where public-bucket mode serves it immediately. That
+# is tolerable only while the TTL is far shorter than a CRL's life; to skip
+# even that wait, `aws cloudfront create-invalidation --paths '/*'`.
 
 locals {
   fqdn = "crl.${var.domain}"
@@ -297,13 +297,37 @@ resource "aws_acm_certificate_validation" "crl" {
   validation_record_fqdns = [for r in aws_route53_record.acm_validation : r.fqdn]
 }
 
-# AWS-managed cache policy; its well-known id is
-# 658327ea-f89d-4fab-a63d-7e88639e58f6, looked up by name so the constant is
-# not hardcoded. CRLs carry their own freshness (nextUpdate), so optimized
-# caching is the right default — the header records the staleness trade.
-data "aws_cloudfront_cache_policy" "caching_optimized" {
+# The distribution's own cache policy, short on purpose. A CRL is valid only
+# until its nextUpdate, a day after it is published by default, and S3 sends
+# no Cache-Control for it, so the policy's default lifetime is what an edge
+# uses. AWS's Managed-CachingOptimized keeps objects for a day: a copy cached
+# late in a CRL's life then outlives the CRL, and the edge serves an expired
+# list while the new one, with the revocations in it, waits in the bucket.
+# Five minutes bounds both, and still spares the origin: each edge fetches a
+# CRL at most once per window however many validators ask for it.
+resource "aws_cloudfront_cache_policy" "crl" {
   count = local.cloudfront_count
-  name  = "Managed-CachingOptimized"
+
+  name    = "crl-${replace(var.domain, ".", "-")}"
+  comment = "Short-lived caching for ${local.fqdn}"
+
+  min_ttl     = 0
+  default_ttl = 300
+  max_ttl     = 300
+
+  parameters_in_cache_key_and_forwarded_to_origin {
+    cookies_config {
+      cookie_behavior = "none"
+    }
+    headers_config {
+      header_behavior = "none"
+    }
+    query_strings_config {
+      query_string_behavior = "none"
+    }
+    enable_accept_encoding_gzip   = true
+    enable_accept_encoding_brotli = true
+  }
 }
 
 resource "aws_cloudfront_distribution" "this" {
@@ -337,7 +361,7 @@ resource "aws_cloudfront_distribution" "this" {
     # header — the CDP URL in every issued certificate is http://), and a 301
     # to HTTPS is a fetch failure to a CRL client, not a hint.
     viewer_protocol_policy = "allow-all"
-    cache_policy_id        = data.aws_cloudfront_cache_policy.caching_optimized[0].id
+    cache_policy_id        = aws_cloudfront_cache_policy.crl[0].id
   }
 
   restrictions {
