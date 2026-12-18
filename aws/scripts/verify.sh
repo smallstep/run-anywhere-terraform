@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Staged verification: crisp pass/fail checks, one stage per install phase.
 #
 #   scripts/verify.sh <platform|dns|cluster|app>

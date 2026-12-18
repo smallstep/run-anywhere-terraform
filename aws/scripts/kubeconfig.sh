@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Write the deployment-owned kubeconfig. Every script and make target reads the
 # cluster through $KUBECONFIG (exported by lib.sh and the Makefile) rather than
 # through ~/.kube/config's current context — so the only cluster this repo can

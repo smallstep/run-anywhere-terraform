@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Headless KOTS install of the Smallstep platform (app slug "smallstep") into
 # the EKS cluster that platform built. This is a script, not Terraform, on
 # purpose: `kubectl kots install` is a long-running imperative operation with

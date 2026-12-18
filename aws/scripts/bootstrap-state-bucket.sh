@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # One-time bootstrap of the Terraform state bucket — the single deliberate
 # not-Terraform step, because the bucket must exist before `terraform init`.
 # Idempotent: re-running converges and rewrites every root's backend.hcl.
