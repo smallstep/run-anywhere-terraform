@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Point control.infra.<domain> at the mission-control NLB, then assert the
 # whole DNS story. mission-control is the one Service the KOTS app creates
 # with its own NLB and no pre-allocated EIP: the lobby's addresses are known
