@@ -14,6 +14,10 @@ SHELL := /bin/bash
 NAME := $(shell sed -n -E 's/^[[:space:]]*name[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' install.conf 2>/dev/null | head -1)
 NAME := $(if $(NAME),$(NAME),smallstep)
 
+# `base_domain` from install.conf, for messages that name the zone.
+BASE_DOMAIN := $(shell sed -n -E 's/^[[:space:]]*base_domain[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' install.conf 2>/dev/null | head -1)
+BASE_DOMAIN := $(if $(BASE_DOMAIN),$(BASE_DOMAIN),<base_domain>)
+
 # The Replicated license lives outside the repo (never in git). Download it
 # from the vendor portal and place it here.
 LICENSE_FILE ?= $(HOME)/.local/share/$(NAME)/license.yaml
@@ -159,7 +163,7 @@ platform-dns:
 	@echo "Delegate these name servers for your base domain, in its PARENT zone:"
 	@terraform -chdir=$(PLATFORM) output -json route53_name_servers | jq -r '  .[]'
 	@echo
-	@echo "Confirm with:  dig +short NS <base_domain> @8.8.8.8"
+	@echo "Confirm with:  dig +short NS $(BASE_DOMAIN) @8.8.8.8"
 	@echo "Then continue: make platform-apply"
 
 kubeconfig:
