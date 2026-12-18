@@ -15,12 +15,12 @@
 # no event worth reading, nothing.
 #
 # The install itself waits up to 15m for the admin console, then a 30m watch
-# loop polls app readiness. The loop prints not-ready deployments and the
-# lobby Service's recent events on every pass because NLB provisioning is the
-# canonical way this install fails (EIP/subnet mismatch, controller webhook
-# down) and the only diagnostic is a k8s Event on that Service. Re-running
-# this script against an existing install is safe: kots redeploys the current
-# config values.
+# loop polls app readiness and the status of the deployed version. The loop
+# prints not-ready deployments and the lobby Service's recent events on every
+# pass because NLB provisioning is the canonical way this install fails
+# (EIP/subnet mismatch, controller webhook down) and the only diagnostic is a
+# k8s Event on that Service. Re-running this script against an existing
+# install is safe: kots redeploys the current config values.
 
 set -euo pipefail
 
@@ -126,9 +126,37 @@ kubectl kots install "smallstep/${REPLICATED_CHANNEL_SLUG}" \
 # slug/state/versionlabel fields; select the row by slug and read .state —
 # no positional column parsing, and other apps in the namespace cannot
 # confuse the match.
+#
+# The app state alone is not enough. It reports on the resources the release
+# lists as status informers, so it reads "ready" once those are up — also when
+# the deploy itself stopped partway, at an object the API server rejected,
+# and applied nothing after it. KOTS records that on the version, not the
+# app: `kubectl kots get versions -o json` emits an array of versions with
+# versionLabel/sequence/status fields, and the status of a deploy that
+# stopped is "failed". So read both: ready means the app is ready AND the
+# version is deployed, and a failed version ends the wait at once.
+#
+# If the app is ready but the version status cannot be read at all, the
+# deploy is unconfirmed. One unreadable answer is noise; CONFIRM_SECS of them
+# is a reason to stop and say so, not to wait out the whole budget or to
+# report ready on the app state alone.
+
+# version_status — "<status> <versionLabel>" for the newest version KOTS has
+# tried to deploy, or nothing if it cannot be read. Versions still "pending…"
+# (downloaded, never deployed) are skipped, so an update that is merely
+# available does not hide the status of the version that is running.
+version_status() {
+  kubectl kots get versions smallstep -n "$NAMESPACE" -o json 2>/dev/null \
+    | jq -r '[.[] | select(.status | startswith("pending") | not)]
+        | max_by(.sequence)
+        | if . == null then empty else "\(.status) \(.versionLabel)" end' 2>/dev/null \
+    || true
+}
 
 BUDGET_SECS=1800
 INTERVAL_SECS=30
+CONFIRM_SECS=120
+UNCONFIRMED_SINCE=""
 DEADLINE=$(( $(date +%s) + BUDGET_SECS ))
 
 info "Waiting up to $(( BUDGET_SECS / 60 ))m for the app to report ready..."
@@ -136,14 +164,28 @@ info "Waiting up to $(( BUDGET_SECS / 60 ))m for the app to report ready..."
 while :; do
   STATUS="$(kubectl kots get apps -n "$NAMESPACE" -o json 2>/dev/null \
     | jq -r '.[] | select(.slug == "smallstep") | .state' || true)"
-  if [ "$STATUS" = "ready" ]; then
+  VERSION="$(version_status)"
+  VERSION_STATUS="${VERSION%% *}"
+  VERSION_LABEL="${VERSION#* }"
+  if [ "$VERSION_STATUS" = "failed" ]; then
+    die "KOTS reports the deploy of version ${VERSION_LABEL} as failed (app status: ${STATUS:-unknown}) — the release was not fully applied. See why: kubectl -n ${NAMESPACE} logs deploy/kotsadm, or the version's deploy logs in: make kots-console"
+  fi
+  if [ "$STATUS" = "ready" ] && [ "$VERSION_STATUS" = "deployed" ]; then
     break
   fi
+  if [ "$STATUS" = "ready" ] && [ -z "$VERSION_STATUS" ]; then
+    [ -n "$UNCONFIRMED_SINCE" ] || UNCONFIRMED_SINCE="$(date +%s)"
+    if [ $(( $(date +%s) - UNCONFIRMED_SINCE )) -ge "$CONFIRM_SECS" ]; then
+      die "app reports ready, but the status of its deploy could not be read for $(( CONFIRM_SECS / 60 ))m, so the deploy is not confirmed — check it with: kubectl kots get versions smallstep -n ${NAMESPACE}"
+    fi
+  else
+    UNCONFIRMED_SINCE=""
+  fi
   if [ "$(date +%s)" -ge "$DEADLINE" ]; then
-    die "app not ready after $(( BUDGET_SECS / 60 ))m (status: ${STATUS:-unknown}) — inspect with: make kots-console"
+    die "app not ready after $(( BUDGET_SECS / 60 ))m (app status: ${STATUS:-unknown}, version status: ${VERSION_STATUS:-unknown}) — inspect with: make kots-console"
   fi
 
-  info "app status: ${STATUS:-unknown}"
+  info "app status: ${STATUS:-unknown}; version status: ${VERSION_STATUS:-unknown}"
   echo "  not-ready deployments:"
   kubectl -n "$NAMESPACE" get deploy -o json 2>/dev/null \
     | jq -r '.items[]
@@ -156,6 +198,6 @@ while :; do
   sleep "$INTERVAL_SECS"
 done
 
-info "App is ready."
+info "App is ready: version ${VERSION_LABEL} is deployed."
 echo ""
 echo "Next: make dns-reconcile   # point control.infra.${BASE_DOMAIN} at the mission-control NLB"
