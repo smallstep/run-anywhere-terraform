@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Render kots/config-values.tmpl.yaml -> kots/generated/config-values.yaml
 # from platform outputs. This is the seam between Terraform and
 # KOTS: Terraform knows the ARNs, hostnames, and EIP allocations; KOTS wants

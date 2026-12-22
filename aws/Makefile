@@ -6,7 +6,7 @@
 # bootstrap Job onto it. The KOTS install itself is deliberately a script, not
 # Terraform — see scripts/kots-install.sh.
 
-SHELL := /bin/bash
+SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 
 # `name` from install.conf names the per-deployment state directory, the same

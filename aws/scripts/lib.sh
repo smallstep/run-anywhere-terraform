@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2034  # this file exists to define variables for sourcers
 # Shared helpers for every script in aws/scripts. Source, don't execute:
 #
