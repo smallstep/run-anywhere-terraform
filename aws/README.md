@@ -179,8 +179,10 @@ selects how:
   Origin Access Control is its only reader. The ACM certificate lives in
   us-east-1 (the only region CloudFront accepts certificates from; the root
   carries a second provider configuration for it). A freshly published CRL
-  reaches every edge once the cache expires; CRLs carry their own freshness,
-  and `aws cloudfront create-invalidation --paths '/*'` is the override.
+  reaches every edge within five minutes, the distribution's cache lifetime;
+  `aws cloudfront create-invalidation --paths '/*'` skips even that wait.
+  Run that invalidation once after upgrading a deployment that cached CRLs
+  for a day: copies cached before the change keep their old lifetime.
   Not available in AWS GovCloud.
 - **`public-bucket`**: S3 website hosting with a public-read policy and
   SSE-S3 — the one deliberately public bucket in the deployment. Not
